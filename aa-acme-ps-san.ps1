@@ -497,6 +497,31 @@ try {
                                 -DnsZoneName $dnsZoneName `
                                 -TxtName $challengeTxtRecordName
 
+        # Recover a soft-deleted certificate before reusing its Key Vault name
+        Write-Output "-- Checking for a soft-deleted certificate --"
+        $deletedCertificate = Get-AzKeyVaultCertificate -VaultName $KeyVaultName `
+                                                        -Name $keyVaultCertificateName `
+                                                        -InRemovedState `
+                                                        -ErrorAction SilentlyContinue
+
+        if ($null -ne $deletedCertificate) {
+            Write-Output "-- Recovering the soft-deleted certificate --"
+            Undo-AzKeyVaultCertificateRemoval -VaultName $KeyVaultName -Name $keyVaultCertificateName
+
+            $recoveryAttempts = 0
+            do {
+                Start-Sleep -Seconds 2
+                $recoveryAttempts++
+                $activeCertificate = Get-AzKeyVaultCertificate -VaultName $KeyVaultName `
+                                                               -Name $keyVaultCertificateName `
+                                                               -ErrorAction SilentlyContinue
+            } while (($null -eq $activeCertificate) -and ($recoveryAttempts -lt 15))
+
+            if ($null -eq $activeCertificate) {
+                throw "The soft-deleted certificate '$keyVaultCertificateName' was recovered but is not available under its name in Key Vault."
+            }
+        }
+
         # Save the certificate into the keyvault
         Write-Output "-- Adding the certificate to the key vault --"
         Import-AzKeyVaultCertificate -VaultName $KeyVaultName -Name $keyVaultCertificateName -FilePath $certificateExportPath -Password $certificatePassword
